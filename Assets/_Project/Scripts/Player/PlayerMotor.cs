@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 public class PlayerMotor : MonoBehaviour
@@ -9,6 +10,8 @@ public class PlayerMotor : MonoBehaviour
     [SerializeField] private float airControl = 0.5f;
     private float verticalVelocity = 0f;
     private CharacterController  controller;
+
+    public event Action OnJumped;
 
     private void Awake()
     {
@@ -39,6 +42,7 @@ public class PlayerMotor : MonoBehaviour
             if (jumpPressed)
             {
                 verticalVelocity = Mathf.Sqrt(jumpHeight * 2f * gravity);
+                OnJumped?.Invoke();
             }
         }
         else

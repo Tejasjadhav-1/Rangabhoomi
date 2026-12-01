@@ -8,6 +8,12 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float moveSpeed = 5f;
     [SerializeField] private float sprintSpeed = 9f;
 
+    [Header("Rotation")]
+    [SerializeField] private float rotationSpeed = 12f;
+
+    public float MoveSpeed => moveSpeed;
+    public float SprintSpeed => sprintSpeed;
+
 
     private PlayerMotor playerMotor;
     private PlayerInput playerInput;
@@ -31,10 +37,20 @@ public class PlayerMovement : MonoBehaviour
 
         Vector3 moveDirection = CalculateMoveDirection(moveInput);
 
+        RotateTowards(moveDirection);
+
         float currentSpeed = isSprinting ? sprintSpeed : moveSpeed; 
 
         playerMotor.ProcessMovement(moveDirection * currentSpeed, jumpPressed);
 
+    }
+
+    private void RotateTowards(Vector3 moveDirection)
+    {
+        if (moveDirection.sqrMagnitude <= 0.001f) return;
+
+        Quaternion targetRotation = Quaternion.LookRotation(moveDirection);
+        transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, rotationSpeed * Time.deltaTime);
     }
 
     private Vector2 ReadMoveInput()

@@ -2,10 +2,9 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-
 public class DhanushWeapon : BaseWeapon
 {
-    [Header("Input")] 
+    [Header("Input")]
     [SerializeField] private InputActionReference fireAction;
 
     [Header("Arrow Selected")]
@@ -19,7 +18,8 @@ public class DhanushWeapon : BaseWeapon
     private int currentArrows;
 
     [Header("Aim Settings")]
-    [SerializeField] private Camera aimCamera;
+    [Tooltip("Leave empty — uses AimPoint.Instance automatically. Only assign if you have a special override.")]
+    [SerializeField] private Transform aimOriginOverride;
     [SerializeField] private Transform spawnPoint;
     [SerializeField] private float maxAimDistance = 100f;
     [SerializeField] private LayerMask aimLayer;
@@ -27,114 +27,153 @@ public class DhanushWeapon : BaseWeapon
     [Header("Charge Settings")]
     [SerializeField] private float maxChargeTime = 2f;
 
-
     private bool isCharging;
     private bool isReloading;
     private float chargeStartTime;
+    private float nextFireTime;
+    private Coroutine reloadCoroutine;
 
     private void Start()
     {
         currentArrows = maxArrows;
-        nockedArrowVisual.SetActive(false);
+        if (nockedArrowVisual != null)
+            nockedArrowVisual.SetActive(false);
     }
 
     private void OnEnable()
     {
         if (fireAction == null)
         {
-            Debug.Log("Fire Acrion not assigned");
+            Debug.Log("Fire Action not assigned");
             return;
         }
 
         fireAction.action.performed += StartCharging;
-        fireAction.action.canceled += ReleaseFire;
-
+        fireAction.action.canceled  += ReleaseFire;
         fireAction.action.Enable();
-        //Debug.Log("Bow is charging");
+
+        // Resume remaining cooldown if disabled mid-reload (e.g. unequipping or pausing).
+        float remainingCooldown = nextFireTime - Time.time;
+        if (remainingCooldown > 0f)
+        {
+            reloadCoroutine = StartCoroutine(ReloadRoutine(remainingCooldown));
+        }
+        else
+        {
+            isReloading = false;
+        }
     }
 
     private void OnDisable()
     {
+        if (reloadCoroutine != null)
+        {
+            StopCoroutine(reloadCoroutine);
+            reloadCoroutine = null;
+        }
+
+        isReloading = false;
+        isCharging = false;
+        if (nockedArrowVisual != null)
+            nockedArrowVisual.SetActive(false);
+
         if (fireAction == null) return;
 
         fireAction.action.performed -= StartCharging;
-        fireAction.action.canceled -= ReleaseFire;
-
+        fireAction.action.canceled  -= ReleaseFire;
         fireAction.action.Disable();
     }
+
     private void StartCharging(InputAction.CallbackContext context)
     {
-        if (isCharging || isReloading || currentArrows <= 0)return;
+        if (isCharging || isReloading || Time.time < nextFireTime || currentArrows <= 0) return;
         isCharging = true;
         chargeStartTime = Time.time;
-        nockedArrowVisual.SetActive(true);
+        if (nockedArrowVisual != null)
+            nockedArrowVisual.SetActive(true);
     }
 
     private void ReleaseFire(InputAction.CallbackContext context)
     {
-        if(!isCharging) return;
+        if (!isCharging) return;
 
-        float chargeTime = Time.time - chargeStartTime;
-
+        float chargeTime       = Time.time - chargeStartTime;
         float chargePercentage = Mathf.Clamp01(chargeTime / maxChargeTime);
-        float arrowSpeed = CalculateArrowSpeed(chargePercentage);
-        float arrowDamage = CalculateArrowDamage(chargePercentage);
+        float arrowSpeed       = CalculateArrowSpeed(chargePercentage);
+        float arrowDamage      = CalculateArrowDamage(chargePercentage);
 
         FireArrow(arrowSpeed, arrowDamage);
-        nockedArrowVisual.SetActive(false);
+        if (nockedArrowVisual != null)
+            nockedArrowVisual.SetActive(false);
         currentArrows--;
-        Debug.Log($"You have: {currentArrows} arrows");
+        Debug.Log($"Arrows remaining: {currentArrows}");
         isCharging = false;
 
-        //Debug.Log($"Bow Charged: {chargePercentage}");
+        StartReloadCooldown();
     }
 
-    private float CalculateArrowSpeed(float chargePercentage)
-    {
-        float ArrowSpeed = Mathf.Lerp(selectedArrow.minArrowSpeed, selectedArrow.maxArrowSpeed, chargePercentage);
-        return ArrowSpeed;
-    }
+    private float CalculateArrowSpeed(float t)
+        => Mathf.Lerp(selectedArrow.minArrowSpeed, selectedArrow.maxArrowSpeed, t);
 
-    private float CalculateArrowDamage(float chargePercentage)
-    {
-        float ArrowDamage = Mathf.Lerp(selectedArrow.damage * 0.25f, selectedArrow.damage, chargePercentage);
-        return ArrowDamage;
-    }
+    private float CalculateArrowDamage(float t)
+        => Mathf.Lerp(selectedArrow.damage * 0.25f, selectedArrow.damage, t);
 
     private void FireArrow(float arrowSpeed, float arrowDamage)
     {
         Vector3 direction = GetAimDirection();
-
-        ArrowProjectile arrow = Instantiate(selectedArrow.arrowPrefab, spawnPoint.position, Quaternion.LookRotation(direction));
+        ArrowProjectile arrow = Instantiate(
+            selectedArrow.arrowPrefab,
+            spawnPoint.position,
+            Quaternion.LookRotation(direction));
 
         arrow.SetDamage(arrowDamage);
-
         arrow.Launch(direction, arrowSpeed);
     }
 
+    /// <summary>
+    /// Casts a ray from screen centre through the main camera.
+    /// Uses ViewportPointToRay so it's always accurate in both FPS and TPS —
+    /// pitch + yaw are baked into the camera's orientation automatically.
+    /// </summary>
     private Vector3 GetAimDirection()
     {
-        Ray ray = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-
-        Vector3 targetPoint;
-
-        if (Physics.Raycast(ray, out RaycastHit hit, maxAimDistance, aimLayer))
+        // Screen-centre ray from the active camera — works in FPS and TPS
+        var cam = Camera.main;
+        if (cam == null)
         {
-            targetPoint = hit.point;
-        }
-        else
-        {
-            targetPoint = ray.origin + ray.direction * maxAimDistance;
+            Debug.LogWarning("DhanushWeapon: No main camera. Firing forward.");
+            return spawnPoint.forward;
         }
 
-        return(targetPoint - spawnPoint.position).normalized;
+        Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+
+        Vector3 targetPoint = Physics.Raycast(ray, out RaycastHit hit, maxAimDistance, aimLayer)
+            ? hit.point
+            : ray.origin + ray.direction * maxAimDistance;
+
+        return (targetPoint - spawnPoint.position).normalized;
     }
-    private IEnumerator ReloadRoutine()
+
+    private void StartReloadCooldown()
+    {
+        float cooldown = weaponData != null ? weaponData.attackCooldown : 0f;
+        if (cooldown <= 0f)
+        {
+            isReloading = false;
+            return;
+        }
+
+        nextFireTime = Time.time + cooldown;
+        if (reloadCoroutine != null)
+            StopCoroutine(reloadCoroutine);
+        reloadCoroutine = StartCoroutine(ReloadRoutine(cooldown));
+    }
+
+    private IEnumerator ReloadRoutine(float duration)
     {
         isReloading = true;
-        yield return new WaitForSeconds(weaponData.attackCooldown);
-
+        yield return new WaitForSeconds(duration);
         isReloading = false;
+        reloadCoroutine = null;
     }
-
 }

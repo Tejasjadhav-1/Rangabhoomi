@@ -3,11 +3,13 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using TMPro;
 
 namespace Rangabhoomi.UI
 {
     /// <summary>
-    /// Controls the in-game Pause Menu overlay, time scale, cursor state, and gameplay script pausing.
+    /// Controls the in-game Pause Menu overlay, sensitivity sliders, time scale, and cursor state.
     /// </summary>
     public class PauseMenuController : MonoBehaviour
     {
@@ -16,10 +18,16 @@ namespace Rangabhoomi.UI
 
         [Header("UI")]
         [SerializeField] private GameObject pausePanel;
-        [SerializeField] private UnityEngine.UI.Button resumeButton;
-        [SerializeField] private UnityEngine.UI.Button restartButton;
-        [SerializeField] private UnityEngine.UI.Button mainMenuButton;
-        [SerializeField] private UnityEngine.UI.Button quitButton;
+        [SerializeField] private Button resumeButton;
+        [SerializeField] private Button restartButton;
+        [SerializeField] private Button mainMenuButton;
+        [SerializeField] private Button quitButton;
+
+        [Header("Sensitivity Controls")]
+        [SerializeField] private Slider fpsSensSlider;
+        [SerializeField] private TextMeshProUGUI fpsSensValueText;
+        [SerializeField] private Slider tpsSensSlider;
+        [SerializeField] private TextMeshProUGUI tpsSensValueText;
 
         [Header("Audio (Optional)")]
         [SerializeField] private AudioSource uiAudioSource;
@@ -43,11 +51,56 @@ namespace Rangabhoomi.UI
             if (quitButton != null)
                 quitButton.onClick.AddListener(QuitGame);
 
+            InitSensitivitySliders();
+
             if (pausePanel != null)
                 pausePanel.SetActive(false);
 
             IsPaused = false;
             Time.timeScale = 1f;
+        }
+
+        private void InitSensitivitySliders()
+        {
+            if (fpsSensSlider != null)
+            {
+                fpsSensSlider.minValue = 0.5f;
+                fpsSensSlider.maxValue = 15f;
+                fpsSensSlider.value = GameSettings.FpsSensitivity;
+                UpdateFpsSensText(fpsSensSlider.value);
+
+                fpsSensSlider.onValueChanged.AddListener((val) =>
+                {
+                    GameSettings.FpsSensitivity = val;
+                    UpdateFpsSensText(val);
+                });
+            }
+
+            if (tpsSensSlider != null)
+            {
+                tpsSensSlider.minValue = 1f;
+                tpsSensSlider.maxValue = 30f;
+                tpsSensSlider.value = GameSettings.TpsSensitivity;
+                UpdateTpsSensText(tpsSensSlider.value);
+
+                tpsSensSlider.onValueChanged.AddListener((val) =>
+                {
+                    GameSettings.TpsSensitivity = val;
+                    UpdateTpsSensText(val);
+                });
+            }
+        }
+
+        private void UpdateFpsSensText(float val)
+        {
+            if (fpsSensValueText != null)
+                fpsSensValueText.text = val.ToString("F1");
+        }
+
+        private void UpdateTpsSensText(float val)
+        {
+            if (tpsSensValueText != null)
+                tpsSensValueText.text = val.ToString("F1");
         }
 
         private void Update()
@@ -90,6 +143,18 @@ namespace Rangabhoomi.UI
             IsPaused = true;
             Time.timeScale = 0f;
             SetGameplayBehavioursEnabled(false);
+
+            // Refresh slider values in case they changed
+            if (fpsSensSlider != null)
+            {
+                fpsSensSlider.value = GameSettings.FpsSensitivity;
+                UpdateFpsSensText(fpsSensSlider.value);
+            }
+            if (tpsSensSlider != null)
+            {
+                tpsSensSlider.value = GameSettings.TpsSensitivity;
+                UpdateTpsSensText(tpsSensSlider.value);
+            }
 
             if (pausePanel != null)
                 pausePanel.SetActive(true);
@@ -155,6 +220,7 @@ namespace Rangabhoomi.UI
             {
                 pausedBehaviours.Clear();
                 DisableAllOfType<CameraLook>();
+                DisableAllOfType<TPSCameraController>();
                 DisableAllOfType<PlayerMovement>();
                 DisableAllOfType<WeaponController>();
                 DisableAllOfType<BaseWeapon>();

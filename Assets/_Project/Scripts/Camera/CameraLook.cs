@@ -12,23 +12,42 @@ public class CameraLook : MonoBehaviour
     private float sensitivityDivider = 100f;
     private PlayerInput playerInput;
 
+    /// <summary>Current base look rotation (pitch only). Read by CameraHeadbob.</summary>
+    public Quaternion BaseLookRotation { get; private set; } = Quaternion.identity;
+
+    public float MouseSensitivity
+    {
+        get => mouseSensitivity;
+        set => mouseSensitivity = value;
+    }
+
     private void Start()
     {
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
 
+        mouseSensitivity = GameSettings.FpsSensitivity;
+        GameSettings.OnSensitivityChanged += SyncSensitivity;
+
         playerInput = GetComponentInParent<PlayerInput>();
 
-        if(playerInput == null )
-        {
+        if (playerInput == null)
             Debug.LogError("PlayerInput component not found");
-        }
+    }
+
+    private void OnDestroy()
+    {
+        GameSettings.OnSensitivityChanged -= SyncSensitivity;
+    }
+
+    private void SyncSensitivity()
+    {
+        mouseSensitivity = GameSettings.FpsSensitivity;
     }
 
     private void Update()
     {
         Vector2 mouseDelta = ReadMouseInput();
-
         RotateCamera(mouseDelta.x, mouseDelta.y);
     }
 
@@ -39,14 +58,18 @@ public class CameraLook : MonoBehaviour
 
     private void RotateCamera(float mouseX, float mouseY)
     {
-        //Horizontal Rotation
+        // Horizontal rotation
         playerBody.Rotate(Vector3.up * mouseX * mouseSensitivity / sensitivityDivider);
 
-        //Vertical Rotation
-        xRotation += (mouseY * mouseSensitivity / sensitivityDivider);
+        // Vertical rotation
+        xRotation += mouseY * mouseSensitivity / sensitivityDivider;
         xRotation = Mathf.Clamp(xRotation, minVerticalAngle, maxVerticalAngle);
 
-        transform.localRotation = Quaternion.Euler(-xRotation, 0f, 0f);
-    }
+        BaseLookRotation = Quaternion.Euler(-xRotation, 0f, 0f);
 
+        if (AimPoint.Transform != null)
+            AimPoint.Transform.localRotation = Quaternion.Euler(-xRotation, 0f, 0f);
+
+        transform.localRotation = BaseLookRotation;
+    }
 }
