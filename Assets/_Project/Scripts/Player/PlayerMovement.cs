@@ -10,20 +10,26 @@ public class PlayerMovement : MonoBehaviour
 
     [Header("Rotation")]
     [SerializeField] private float rotationSpeed = 12f;
+    [SerializeField] private float aimRotationSpeed = 20f;
+    [Tooltip("Extra yaw angle (degrees) while aiming so the player rotates slightly on Y toward the crosshair.")]
+    [SerializeField] private float aimYawOffset = 5f;
+    [Tooltip("Seconds after releasing aim before character turns away when moving.")]
+    [SerializeField] private float postAimLockTime = 0.35f;
 
     public float MoveSpeed => moveSpeed;
     public float SprintSpeed => sprintSpeed;
 
-
     private PlayerMotor playerMotor;
     private PlayerInput playerInput;
+    private WeaponController weaponController;
     private Transform cameraTransform;
+    private float aimLockTimer;
 
     private void Awake()
     {
-        
         playerInput = GetComponent<PlayerInput>();
         playerMotor = GetComponent<PlayerMotor>();
+        weaponController = GetComponent<WeaponController>();
         cameraTransform = Camera.main.transform;
     }
 
@@ -37,12 +43,36 @@ public class PlayerMovement : MonoBehaviour
 
         Vector3 moveDirection = CalculateMoveDirection(moveInput);
 
-        RotateTowards(moveDirection);
+        bool isAiming = weaponController != null
+                     && weaponController.CurrentWeapon != null
+                     && weaponController.CurrentWeapon.IsAimingOrCharging;
 
-        float currentSpeed = isSprinting ? sprintSpeed : moveSpeed; 
+        if (isAiming)
+            aimLockTimer = postAimLockTime;
+        else if (aimLockTimer > 0f)
+            aimLockTimer -= Time.deltaTime;
+
+        if (isAiming || aimLockTimer > 0f)
+            RotateTowardsCamera();
+        else
+            RotateTowards(moveDirection);
+
+        float currentSpeed = isSprinting && !isAiming ? sprintSpeed : moveSpeed; 
 
         playerMotor.ProcessMovement(moveDirection * currentSpeed, jumpPressed);
 
+    }
+
+    private void RotateTowardsCamera()
+    {
+        if (cameraTransform == null) return;
+
+        Vector3 camForward = cameraTransform.forward;
+        camForward.y = 0f;
+        if (camForward.sqrMagnitude <= 0.001f) return;
+
+        Quaternion targetRotation = Quaternion.LookRotation(camForward.normalized) * Quaternion.Euler(0f, aimYawOffset, 0f);
+        transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, aimRotationSpeed * Time.deltaTime);
     }
 
     private void RotateTowards(Vector3 moveDirection)

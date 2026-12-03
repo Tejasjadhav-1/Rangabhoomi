@@ -16,3 +16,4 @@ MonoBehaviour:
   damage: 25
   attackCooldown: 0.6
   equipHand: 1
+  isTwoHanded: 0

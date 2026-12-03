@@ -33,6 +33,8 @@ public class DhanushWeapon : BaseWeapon
     private float nextFireTime;
     private Coroutine reloadCoroutine;
 
+    public override bool IsAimingOrCharging => isCharging;
+
     private void Start()
     {
         currentArrows = maxArrows;
@@ -72,10 +74,13 @@ public class DhanushWeapon : BaseWeapon
             reloadCoroutine = null;
         }
 
+        bool wasCharging = isCharging;
         isReloading = false;
         isCharging = false;
         if (nockedArrowVisual != null)
             nockedArrowVisual.SetActive(false);
+        if (wasCharging)
+            NotifyChargeCancelled();
 
         if (fireAction == null) return;
 
@@ -91,6 +96,7 @@ public class DhanushWeapon : BaseWeapon
         chargeStartTime = Time.time;
         if (nockedArrowVisual != null)
             nockedArrowVisual.SetActive(true);
+        NotifyChargeStarted();
     }
 
     private void ReleaseFire(InputAction.CallbackContext context)
@@ -109,6 +115,7 @@ public class DhanushWeapon : BaseWeapon
         Debug.Log($"Arrows remaining: {currentArrows}");
         isCharging = false;
 
+        NotifyAttackReleased();
         StartReloadCooldown();
     }
 

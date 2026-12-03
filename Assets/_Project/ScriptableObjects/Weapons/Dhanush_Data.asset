@@ -16,3 +16,7 @@ MonoBehaviour:
   damage: 30
   attackCooldown: 2
   equipHand: 0
+  isTwoHanded: 1
+  equipAnimTrigger: EquipBow
+  chargeAnimBool: IsCharging
+  releaseAnimTrigger: ReleaseBow

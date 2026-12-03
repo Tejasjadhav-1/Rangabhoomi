@@ -27,11 +27,16 @@ public class TPSCameraController : MonoBehaviour
     // ── Distance ──────────────────────────────────────────────────────────────
     [Header("Distance")]
     [SerializeField] private float defaultDistance   = 3.5f;
-    [SerializeField] private float minDistance       = 1f;
-    [SerializeField] private float maxDistance       = 6f;
-    [Tooltip("How fast camera pulls in when geometry blocks the view.")]
+    [SerializeField] private float minDistance       = 0.4f;
+    [SerializeField] private float cameraCollisionRadius = 0.25f;
+    [SerializeField] private float wallPadding       = 0.12f;
+    [Tooltip("Pull camera in immediately when geometry blocks the view so it never clips for a frame.")]
+    [SerializeField] private bool instantPullIn      = true;
+    [Tooltip("How fast camera pulls in when instantPullIn is disabled.")]
     [SerializeField] private float collisionPullSpeed = 20f;
-    [SerializeField] private LayerMask collisionMask;
+    [Tooltip("How fast camera eases back out after clearing a wall.")]
+    [SerializeField] private float collisionRecoverSpeed = 10f;
+    [SerializeField] private LayerMask collisionMask = ~0;
 
     // ── Shoulder offset ───────────────────────────────────────────────────────
     [Header("Shoulder Offset")]
@@ -39,7 +44,6 @@ public class TPSCameraController : MonoBehaviour
     [SerializeField] private float shoulderOffsetX   = 0.6f;
     [Tooltip("Height above pivot.")]
     [SerializeField] private float shoulderOffsetY   = 1.4f;
-    [SerializeField] private float offsetSmoothing   = 10f;
 
     // ── Smoothing ─────────────────────────────────────────────────────────────
     [Header("Smoothing")]
@@ -51,6 +55,7 @@ public class TPSCameraController : MonoBehaviour
     private float pitch;
     private float currentDistance;
     private PlayerInput playerInput;
+    private readonly RaycastHit[] collisionHits = new RaycastHit[8];
 
     public bool IsActive { get; private set; }
 
@@ -132,25 +137,39 @@ public class TPSCameraController : MonoBehaviour
         if (AimPoint.Transform != null)
             AimPoint.Transform.rotation = orbitRot;
 
-        Vector3 pivotPos    = pivotTarget.position
-                            + Vector3.up * shoulderOffsetY
-                            + (yawRot * Vector3.right) * shoulderOffsetX;
+        Vector3 anchorPos   = pivotTarget.position + Vector3.up * shoulderOffsetY;
+        Vector3 rightOffset = (yawRot * Vector3.right) * shoulderOffsetX;
 
-        // Check for geometry between pivot and desired camera pos
-        float targetDistance = defaultDistance;
-        Vector3 desiredBack  = orbitRot * Vector3.back * defaultDistance;
-
-        if (Physics.SphereCast(pivotPos, 0.2f, desiredBack.normalized,
-                               out RaycastHit hit, defaultDistance, collisionMask,
-                               QueryTriggerInteraction.Ignore))
+        // Pull shoulder pivot inward if a wall is directly beside the character
+        float shoulderDist = Mathf.Abs(shoulderOffsetX);
+        if (shoulderDist > 0.01f && CastClosestNonSelf(anchorPos, cameraCollisionRadius, rightOffset.normalized, shoulderDist, out float shoulderHitDist))
         {
-            targetDistance = Mathf.Clamp(hit.distance - 0.1f, minDistance, defaultDistance);
+            shoulderDist = Mathf.Max(0f, shoulderHitDist - wallPadding);
+        }
+        Vector3 pivotPos = anchorPos + (shoulderDist > 0.001f ? rightOffset.normalized * shoulderDist : Vector3.zero);
+
+        // Check for geometry between safe pivot and desired camera pos
+        float safeMinDist    = Mathf.Min(minDistance, defaultDistance);
+        float targetDistance = defaultDistance;
+        Vector3 backDir      = (orbitRot * Vector3.back).normalized;
+
+        if (CastClosestNonSelf(pivotPos, cameraCollisionRadius, backDir, defaultDistance, out float backHitDist))
+        {
+            targetDistance = Mathf.Clamp(backHitDist - wallPadding, safeMinDist, defaultDistance);
         }
 
-        currentDistance = Mathf.Lerp(currentDistance, targetDistance,
-                                     Time.deltaTime * collisionPullSpeed);
+        if (targetDistance < currentDistance)
+        {
+            currentDistance = instantPullIn
+                ? targetDistance
+                : Mathf.Lerp(currentDistance, targetDistance, Time.deltaTime * collisionPullSpeed);
+        }
+        else
+        {
+            currentDistance = Mathf.Lerp(currentDistance, targetDistance, Time.deltaTime * collisionRecoverSpeed);
+        }
 
-        Vector3 targetCamPos = pivotPos + orbitRot * Vector3.back * currentDistance;
+        Vector3 targetCamPos = pivotPos + backDir * currentDistance;
 
         // ── Apply position & rotation ─────────────────────────────────────────
         // Rotation always uses orbitRot directly (never LookAt on a lagged position),
@@ -159,6 +178,28 @@ public class TPSCameraController : MonoBehaviour
             ? Vector3.Lerp(cameraTransform.position, targetCamPos, Time.deltaTime * positionSmoothing)
             : targetCamPos;
         cameraTransform.rotation = orbitRot;
+    }
+
+    private bool CastClosestNonSelf(Vector3 origin, float radius, Vector3 direction, float maxDistance, out float closestDistance)
+    {
+        closestDistance = float.MaxValue;
+        int mask = collisionMask.value == 0 ? ~0 : collisionMask.value;
+        int count = Physics.SphereCastNonAlloc(origin, radius, direction, collisionHits, maxDistance, mask, QueryTriggerInteraction.Ignore);
+
+        bool found = false;
+        for (int i = 0; i < count; i++)
+        {
+            Collider col = collisionHits[i].collider;
+            if (col == null) continue;
+            if (col.transform == transform || col.transform.IsChildOf(transform)) continue;
+
+            if (collisionHits[i].distance < closestDistance)
+            {
+                closestDistance = collisionHits[i].distance;
+                found = true;
+            }
+        }
+        return found;
     }
 
     /// <summary>Sync the yaw to the player's current facing when switching to TPS.</summary>

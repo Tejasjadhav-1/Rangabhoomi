@@ -18,30 +18,51 @@ namespace Rangabhoomi.Enemy
     public class EnemyAI : MonoBehaviour
     {
         [Header("Target")]
+        [Tooltip("Player transform to detect and chase. Auto-finds PlayerMovement or 'Player' tag if left empty.")]
         [SerializeField] private Transform target;
 
         [Header("Detection & Combat")]
+        [Tooltip("Maximum sight distance (meters) within which the enemy can spot the target.")]
         [SerializeField] private float detectionRange = 18f;
+        [Tooltip("Vision cone angle in degrees (centered in front of the enemy; 360 = all-around vision).")]
         [SerializeField, Range(10f, 360f)] private float fieldOfViewAngle = 110f;
+        [Tooltip("Height above enemy feet where sight raycasts originate (also used for target aim height).")]
         [SerializeField] private float eyeHeight = 1.6f;
+        [Tooltip("Seconds the enemy keeps chasing after losing line-of-sight before returning to patrol.")]
         [SerializeField] private float loseSightDelay = 3f;
+        [Tooltip("Physics layers included in line-of-sight raycasts (must include BOTH walls/obstacles AND the Target's layer).")]
         [SerializeField] private LayerMask obstructionMask = ~0;
+        [Tooltip("Distance (meters) at which the enemy stops chasing and begins melee attacking.")]
         [SerializeField] private float attackRange = 2.2f;
+        [Tooltip("Health damage dealt to the target per attack hit.")]
         [SerializeField] private float attackDamage = 10f;
+        [Tooltip("Minimum seconds between consecutive attacks.")]
         [SerializeField] private float attackCooldown = 1.25f;
 
         [Header("Movement & Patrol")]
+        [Tooltip("NavMeshAgent speed while patrolling.")]
         [SerializeField] private float patrolSpeed = 2.5f;
+        [Tooltip("NavMeshAgent speed while moving to investigate a hit/sound.")]
         [SerializeField] private float investigateSpeed = 3.8f;
+        [Tooltip("NavMeshAgent speed while actively chasing a spotted target.")]
         [SerializeField] private float chaseSpeed = 4.5f;
+        [Tooltip("Random wander radius around spawn position if Patrol Points array is empty.")]
         [SerializeField] private float patrolRadius = 10f;
-        [SerializeField] private float patrolWaitTime = 1.5f;
+        [Tooltip("Minimum seconds spent idling at each patrol point before picking the next point.")]
+        [SerializeField] private float minPatrolWaitTime = 1f;
+        [Tooltip("Maximum seconds spent idling at each patrol point before picking the next point.")]
+        [SerializeField] private float maxPatrolWaitTime = 4f;
+        [Tooltip("If true, picks a random waypoint each time; if false, visits Patrol Points in sequence.")]
         [SerializeField] private bool randomPatrolOrder = true;
+        [Tooltip("Optional list of scene waypoints to patrol between. Uses random wander around spawn if empty.")]
         [SerializeField] private Transform[] patrolPoints;
 
         [Header("Investigation")]
+        [Tooltip("Random inaccuracy radius around the attacker's position when hit from afar.")]
         [SerializeField] private float investigationScatterRadius = 5f;
+        [Tooltip("Radius around the suspected spot that the enemy searches while investigating.")]
         [SerializeField] private float investigateSearchRadius = 4f;
+        [Tooltip("Total seconds spent searching the suspected area before giving up and returning to patrol.")]
         [SerializeField] private float investigateDuration = 6f;
 
         private NavMeshAgent agent;
@@ -49,6 +70,7 @@ namespace Rangabhoomi.Enemy
         private Vector3 spawnPosition;
         private int patrolIndex;
         private float patrolWaitTimer;
+        private float currentPatrolWaitTime;
         private float lastAttackTime = -999f;
         private float timeSinceLastSeen;
         private Vector3 investigatePoint;
@@ -61,6 +83,12 @@ namespace Rangabhoomi.Enemy
         {
             agent = GetComponent<NavMeshAgent>();
             spawnPosition = transform.position;
+        }
+
+        private void OnValidate()
+        {
+            minPatrolWaitTime = Mathf.Max(0f, minPatrolWaitTime);
+            maxPatrolWaitTime = Mathf.Max(minPatrolWaitTime, maxPatrolWaitTime);
         }
 
         private void Start()
@@ -184,6 +212,7 @@ namespace Rangabhoomi.Enemy
             agent.isStopped = false;
             agent.speed = patrolSpeed;
             agent.stoppingDistance = 0.25f;
+            patrolWaitTimer = 0f;
             MoveToNextPatrolPoint();
         }
 
@@ -201,7 +230,7 @@ namespace Rangabhoomi.Enemy
             if (!agent.pathPending && agent.remainingDistance <= 0.5f)
             {
                 patrolWaitTimer += Time.deltaTime;
-                if (patrolWaitTimer >= patrolWaitTime)
+                if (patrolWaitTimer >= currentPatrolWaitTime)
                 {
                     patrolWaitTimer = 0f;
                     MoveToNextPatrolPoint();
@@ -275,6 +304,8 @@ namespace Rangabhoomi.Enemy
 
         private void MoveToNextPatrolPoint()
         {
+            RollPatrolWaitTime();
+
             if (patrolPoints != null && patrolPoints.Length > 0)
             {
                 int nextIndex = patrolIndex;
@@ -304,6 +335,13 @@ namespace Rangabhoomi.Enemy
             {
                 agent.SetDestination(hit.position);
             }
+        }
+
+        private void RollPatrolWaitTime()
+        {
+            float min = Mathf.Min(minPatrolWaitTime, maxPatrolWaitTime);
+            float max = Mathf.Max(minPatrolWaitTime, maxPatrolWaitTime);
+            currentPatrolWaitTime = Random.Range(min, max);
         }
 
         private bool CanSeeTarget()
